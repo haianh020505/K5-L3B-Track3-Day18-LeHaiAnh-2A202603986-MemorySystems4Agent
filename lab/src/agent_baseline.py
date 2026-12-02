@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from config import LabConfig, load_config
-from memory_store import answer_from_facts, estimate_tokens, extract_profile_updates, merge_profile
+from memory_store import answer_from_facts, estimate_tokens, extract_profile_updates, merge_profile, thread_key, thread_of
 from model_provider import build_chat_model
 
 
@@ -21,6 +21,7 @@ class BaselineAgent:
     def __init__(self, config: LabConfig | None = None, force_offline: bool = False) -> None:
         self.config = config or load_config()
         self.force_offline = force_offline
+        # Keyed by thread_key(user_id, thread_id); counters below sum every user's session of a thread.
         self.sessions: dict[str, SessionState] = {}
 
         # (Tuỳ chọn, bonus) bật live mode khi config cho phép, ví dụ:
@@ -32,15 +33,13 @@ class BaselineAgent:
         """Return `{"response": str, "prompt_tokens": int}` for one user turn."""
 
         # shortcut: live mode (bonus) is not wired, so every turn runs offline; branch on self.langchain_agent once it is built.
-        return self._reply_offline(thread_id, message)
+        return self._reply_offline(thread_key(user_id, thread_id), message)
 
     def token_usage(self, thread_id: str) -> int:
-        session = self.sessions.get(thread_id)
-        return session.token_usage if session else 0
+        return sum(s.token_usage for key, s in self.sessions.items() if thread_of(key) == thread_id)
 
     def prompt_token_usage(self, thread_id: str) -> int:
-        session = self.sessions.get(thread_id)
-        return session.prompt_tokens_processed if session else 0
+        return sum(s.prompt_tokens_processed for key, s in self.sessions.items() if thread_of(key) == thread_id)
 
     def compaction_count(self, thread_id: str) -> int:
         # Baseline has no compact memory.

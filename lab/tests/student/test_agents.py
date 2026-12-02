@@ -98,3 +98,19 @@ def test_compact_reduces_prompt_load_on_long_thread(tmp_path: Path) -> None:
     assert 0 < advanced.prompt_token_usage("long") < baseline.prompt_token_usage("long")
     # Compaction must not cost the fact stated in the first turn.
     assert "Bảo Trâm" in advanced.reply("tram", "long", "Tôi tên gì?")["response"]
+
+
+def test_same_thread_id_does_not_leak_between_users(tmp_path: Path) -> None:
+    """Two users reusing one thread id must not see each other's in-thread facts or summary."""
+
+    config = make_config(tmp_path)
+    for agent in (BaselineAgent(config, force_offline=True), AdvancedAgent(config, force_offline=True)):
+        agent.reply("tram", "chat", "Chào bạn, tôi tên là Bảo Trâm.")
+        answer = agent.reply("khoa", "chat", "Tôi tên gì?")["response"]
+        assert "Bảo Trâm" not in answer, type(agent).__name__
+    advanced = AdvancedAgent(config, force_offline=True)
+    for _ in range(6):
+        advanced.reply("tram", "chat", "Tôi tên là Bảo Trâm. " + "Ghi chú dài về dự án logistics. " * 10)
+    shared = advanced.reply("khoa", "chat", "Xin chào")["prompt_tokens"]
+    alone = advanced.reply("khoa", "empty", "Xin chào")["prompt_tokens"]
+    assert shared == alone, "khoa's prompt carried tram's messages or summary"

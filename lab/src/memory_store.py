@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import textwrap
@@ -29,6 +30,16 @@ MULTI_VALUE_LIMIT = 3
 VALUE_SEPARATOR = " | "
 PROFILE_HEADING = "# User profile"
 _PROFILE_LINE = re.compile(r"^- (\w+): (.+)$", re.MULTILINE)
+
+
+def thread_key(user_id: str, thread_id: str) -> str:
+    """In-thread state key: two users reusing one thread id must not share messages or summary."""
+
+    return json.dumps([user_id, thread_id], ensure_ascii=False)
+
+
+def thread_of(key: str) -> str:
+    return json.loads(key)[1]
 
 
 def estimate_tokens(text: str) -> int:

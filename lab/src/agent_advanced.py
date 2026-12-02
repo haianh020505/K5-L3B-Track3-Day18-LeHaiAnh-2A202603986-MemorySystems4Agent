@@ -13,6 +13,8 @@ from memory_store import (
     merge_profile,
     parse_profile,
     render_profile,
+    thread_key,
+    thread_of,
 )
 from model_provider import build_chat_model
 
@@ -58,7 +60,7 @@ class AdvancedAgent:
         return self.profile_store.file_size(user_id)
 
     def compaction_count(self, thread_id: str) -> int:
-        return self.compact_memory.compaction_count(thread_id)
+        return sum(self.compact_memory.compaction_count(key) for key in self.compact_memory.state if thread_of(key) == thread_id)
 
     def _reply_offline(self, user_id: str, thread_id: str, message: str) -> dict[str, Any]:
         """Extract -> update `User.md` -> append user -> count prompt -> answer -> append assistant."""
@@ -67,10 +69,10 @@ class AdvancedAgent:
         if updates:
             profile = parse_profile(self.profile_store.read_text(user_id))
             self.profile_store.write_text(user_id, render_profile(merge_profile(profile, updates)))
-        self.compact_memory.append(thread_id, "user", message)
+        self.compact_memory.append(thread_key(user_id, thread_id), "user", message)
         prompt_tokens = self._estimate_prompt_context_tokens(user_id, thread_id)
         response = self._offline_response(user_id, thread_id, message)
-        self.compact_memory.append(thread_id, "assistant", response)
+        self.compact_memory.append(thread_key(user_id, thread_id), "assistant", response)
         self.thread_prompt_tokens[thread_id] = self.prompt_token_usage(thread_id) + prompt_tokens
         self.thread_tokens[thread_id] = self.token_usage(thread_id) + estimate_tokens(message) + estimate_tokens(response)
         return {"response": response, "prompt_tokens": prompt_tokens}
@@ -78,7 +80,7 @@ class AdvancedAgent:
     def _estimate_prompt_context_tokens(self, user_id: str, thread_id: str) -> int:
         """`User.md` + summary + recent messages, each once; the current message is already in recent."""
 
-        context = self.compact_memory.context(thread_id)
+        context = self.compact_memory.context(thread_key(user_id, thread_id))
         return (
             estimate_tokens(self.profile_store.read_text(user_id))
             + estimate_tokens(context["summary"])
